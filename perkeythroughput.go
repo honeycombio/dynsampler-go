@@ -145,12 +145,9 @@ func (p *PerKeyThroughput) updateMaps() {
 	// already under that level untouched
 	level := math.Inf(1)
 	if maxTotalThroughputPerSec > 0 {
-		// a key's demand is the number of its events to be sent when its rate is
-		// based only on the per-key goal. Rates round down, so a demand can be up
-		// to twice the goal.
 		demands := make([]float64, 0, numKeys)
 		for _, v := range tmpCounts {
-			demands = append(demands, float64(v)/float64(max(1, int(float64(v)/perKeyGoal))))
+			demands = append(demands, perKeyDemand(v, perKeyGoal))
 		}
 		level = waterFillLevel(demands, float64(maxTotalThroughputPerSec)*intervalSeconds)
 	}
@@ -158,9 +155,8 @@ func (p *PerKeyThroughput) updateMaps() {
 	// desired number of events
 	newSavedSampleRates := make(map[string]int)
 	for k, v := range tmpCounts {
-		rate := max(1, int(float64(v)/perKeyGoal))
-		// demand is the number of events this key sends at the rate above
-		if demand := float64(v) / float64(rate); demand > level {
+		rate := perKeyRate(v, perKeyGoal)
+		if perKeyDemand(v, perKeyGoal) > level {
 			// rounding down would put the total back above the maximum
 			rate = int(math.Ceil(float64(v) / level))
 		}
@@ -170,6 +166,17 @@ func (p *PerKeyThroughput) updateMaps() {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.savedSampleRates = newSavedSampleRates
+}
+
+// perKeyRate returns a key's sample rate based only on the per-key goal.
+func perKeyRate(count int, goal float64) int {
+	return max(1, int(float64(count)/goal))
+}
+
+// perKeyDemand returns a key's demand: the number of its events to be sent
+// when its rate is based only on the per-key goal.
+func perKeyDemand(count int, goal float64) float64 {
+	return float64(count) / float64(perKeyRate(count, goal))
 }
 
 // waterFillLevel returns the per-key allowance that spends maxTotal in full, or
