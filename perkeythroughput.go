@@ -141,24 +141,24 @@ func (p *PerKeyThroughput) updateMaps() {
 	// figure out our target throughput per key over ClearFrequencyDuration
 	intervalSeconds := clearFrequencyDuration.Seconds()
 	perKeyGoal := float64(perKeyThroughputPerSec) * intervalSeconds
-	// a maximum lowers every key's allowance to one shared level, leaving keys
-	// already under that level untouched
-	level := math.Inf(1)
+	// a maximum sets one limit shared by every key, leaving keys whose demand
+	// is under that limit untouched
+	sharedLimit := math.Inf(1)
 	if maxTotalThroughputPerSec > 0 {
 		demands := make([]float64, 0, numKeys)
 		for _, v := range tmpCounts {
 			demands = append(demands, perKeyDemand(v, perKeyGoal))
 		}
-		level = waterFillLevel(demands, float64(maxTotalThroughputPerSec)*intervalSeconds)
+		sharedLimit = calculateSharedLimit(demands, float64(maxTotalThroughputPerSec)*intervalSeconds)
 	}
 	// for each key, calculate sample rate by dividing counted events by the
 	// desired number of events
 	newSavedSampleRates := make(map[string]int)
 	for k, v := range tmpCounts {
 		rate := perKeyRate(v, perKeyGoal)
-		if perKeyDemand(v, perKeyGoal) > level {
+		if perKeyDemand(v, perKeyGoal) > sharedLimit {
 			// rounding down would put the total back above the maximum
-			rate = int(math.Ceil(float64(v) / level))
+			rate = int(math.Ceil(float64(v) / sharedLimit))
 		}
 		newSavedSampleRates[k] = rate
 	}
@@ -179,10 +179,10 @@ func perKeyDemand(count int, goal float64) float64 {
 	return float64(count) / float64(perKeyRate(count, goal))
 }
 
-// waterFillLevel returns the per-key allowance that spends maxTotal in full, or
-// +Inf when the demands already fit within it and no key needs lowering. The
-// demands slice is sorted in place.
-func waterFillLevel(demands []float64, maxTotal float64) float64 {
+// calculateSharedLimit returns the max-min fair share of maxTotal: the one limit
+// at which the demands, each capped at that limit, sum to maxTotal. It returns
+// +Inf when the demands already fit. It sorts demands in place.
+func calculateSharedLimit(demands []float64, maxTotal float64) float64 {
 	slices.Sort(demands)
 	remaining := maxTotal
 	for i, demand := range demands {

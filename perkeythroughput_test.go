@@ -289,7 +289,7 @@ func TestPerKeyThroughput_Start(t *testing.T) {
 	}
 }
 
-func TestWaterFillLevel(t *testing.T) {
+func TestCalculateSharedLimit(t *testing.T) {
 	tsts := []struct {
 		name     string
 		demands  []float64
@@ -307,12 +307,12 @@ func TestWaterFillLevel(t *testing.T) {
 	}
 	for _, tst := range tsts {
 		t.Run(tst.name, func(t *testing.T) {
-			level := waterFillLevel(tst.demands, tst.maxTotal)
+			limit := calculateSharedLimit(tst.demands, tst.maxTotal)
 			if math.IsInf(tst.expected, 1) {
-				assert.True(t, math.IsInf(level, 1), "expected +Inf, got %v", level)
+				assert.True(t, math.IsInf(limit, 1), "expected +Inf, got %v", limit)
 				return
 			}
-			assert.InDelta(t, tst.expected, level, 0.0001)
+			assert.InDelta(t, tst.expected, limit, 0.0001)
 		})
 	}
 }
@@ -343,8 +343,8 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 			expectedSavedSampleRates: map[string]int{"a": 20, "b": 20, "c": 20, "d": 20, "e": 20},
 		},
 		{
-			// the three small keys fit under the level of 45 and keep everything, while
-			// the two heavy keys are both lowered to that one shared level
+			// the three small keys fit under the limit of 45 and keep everything, while
+			// the two heavy keys are both lowered to that one shared limit
 			name:                     "maximum binds on a long tail",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 150,
@@ -353,9 +353,9 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 		},
 		{
 			// with no maximum the rates are a: 1, b: 10, c: 10, d: 1, and the demands
-			// are a: 120, b: 100, c: 100, d: 199, so the level is 180. Only d demands
-			// more than the level, so only its rate changes.
-			name:                     "key over its goal but under the level keeps its rate",
+			// are a: 120, b: 100, c: 100, d: 199, so the limit is 180. Only d demands
+			// more than the limit, so only its rate changes.
+			name:                     "key over its goal but under the limit keeps its rate",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 500,
 			inputCount:               map[string]int{"a": 120, "b": 1000, "c": 1000, "d": 199},
@@ -414,7 +414,7 @@ func TestPerKeyThroughputZeroMaxMatchesNoMax(t *testing.T) {
 }
 
 func TestPerKeyThroughputMaxHoldsAcrossManyKeys(t *testing.T) {
-	// 500 keys each sending 199 against a maximum of 50000 land on a level of 100,
+	// 500 keys each sending 199 against a maximum of 50000 land on a limit of 100,
 	// giving a rate of 1.99 per key. Rounding that down would mean a rate of 1 and
 	// no sampling at all, taking the output to 99500, nearly twice the maximum.
 	const (
@@ -541,7 +541,7 @@ func TestPerKeyThroughputMaxKeysExcludedFromMaxTotal(t *testing.T) {
 
 	p.updateMaps()
 
-	// only the two accepted keys contribute demand, so the level is 50 rather than
+	// only the two accepted keys contribute demand, so the limit is 50 rather than
 	// the 33 three keys would have produced
 	assert.Equal(t, map[string]int{"a": 20, "b": 20}, p.savedSampleRates)
 }
@@ -620,7 +620,7 @@ func TestPerKeyThroughputSetters(t *testing.T) {
 	assert.Equal(t, 100, p.MaxTotalThroughputPerSec)
 
 	// the new values are the ones updateMaps uses, so five keys sharing a maximum
-	// of 100 give a level of 20 rather than the 200 the original maximum allowed
+	// of 100 give a limit of 20 rather than the 200 the original maximum allowed
 	p.currentCounts = map[string]int{"a": 1000, "b": 1000, "c": 1000, "d": 1000, "e": 1000}
 	p.updateMaps()
 	assert.Equal(t, map[string]int{"a": 50, "b": 50, "c": 50, "d": 50, "e": 50}, p.savedSampleRates)
