@@ -145,11 +145,7 @@ func (p *PerKeyThroughput) updateMaps() {
 	// is under that limit untouched
 	sharedLimit := math.Inf(1)
 	if maxTotalThroughputPerSec > 0 {
-		demands := make([]float64, 0, numKeys)
-		for _, v := range tmpCounts {
-			demands = append(demands, perKeyDemand(v, perKeyGoal))
-		}
-		sharedLimit = calculateSharedLimit(demands, float64(maxTotalThroughputPerSec)*intervalSeconds)
+		sharedLimit = calculateSharedLimit(tmpCounts, perKeyGoal, float64(maxTotalThroughputPerSec)*intervalSeconds)
 	}
 	// for each key, calculate sample rate by dividing counted events by the
 	// desired number of events
@@ -179,10 +175,15 @@ func perKeyDemand(count int, goal float64) float64 {
 	return float64(count) / float64(perKeyRate(count, goal))
 }
 
-// calculateSharedLimit returns the max-min fair share of maxTotal: the one limit
-// at which the demands, each capped at that limit, sum to maxTotal. It returns
-// +Inf when the demands already fit. It sorts demands in place.
-func calculateSharedLimit(demands []float64, maxTotal float64) float64 {
+// calculateSharedLimit returns the max-min fair share of maxTotal among the
+// keys' demands: the one limit at which the demands sum to maxTotal when each
+// demand over the limit is counted as the limit. It returns +Inf when the
+// demands already fit.
+func calculateSharedLimit(counts map[string]int, goal, maxTotal float64) float64 {
+	demands := make([]float64, 0, len(counts))
+	for _, c := range counts {
+		demands = append(demands, perKeyDemand(c, goal))
+	}
 	slices.Sort(demands)
 	remaining := maxTotal
 	for i, demand := range demands {

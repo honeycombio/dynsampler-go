@@ -290,24 +290,28 @@ func TestPerKeyThroughput_Start(t *testing.T) {
 }
 
 func TestCalculateSharedLimit(t *testing.T) {
+	// with a goal of 1000, a count under 2000 has rate 1, so its demand is its count
+	const goal = 1000
 	tsts := []struct {
 		name     string
-		demands  []float64
+		counts   map[string]int
 		maxTotal float64
 		expected float64
 	}{
-		{"no demands", []float64{}, 10, math.Inf(1)},
-		{"well under the maximum", []float64{10, 20, 30}, 100, math.Inf(1)},
-		{"exactly at the maximum", []float64{10, 20, 30}, 60, math.Inf(1)},
-		{"uniform demands", []float64{100, 100, 100, 100, 100}, 250, 50},
-		{"long tail", []float64{10, 20, 30, 100, 100}, 150, 45},
-		{"maximum below every demand", []float64{10, 20, 30}, 15, 5},
-		{"unsorted input", []float64{100, 10, 30, 20, 100}, 150, 45},
-		{"zero demands present", []float64{0, 0, 50}, 10, 10},
+		{"no keys", map[string]int{}, 10, math.Inf(1)},
+		{"well under the maximum", map[string]int{"a": 10, "b": 20, "c": 30}, 100, math.Inf(1)},
+		{"exactly at the maximum", map[string]int{"a": 10, "b": 20, "c": 30}, 60, math.Inf(1)},
+		{"uniform demands", map[string]int{"a": 100, "b": 100, "c": 100, "d": 100, "e": 100}, 250, 50},
+		{"long tail", map[string]int{"a": 10, "b": 20, "c": 30, "d": 100, "e": 100}, 150, 45},
+		{"maximum below every demand", map[string]int{"a": 10, "b": 20, "c": 30}, 15, 5},
+		{"zero counts present", map[string]int{"a": 0, "b": 0, "c": 50}, 10, 10},
+		// a counts 3000, so its demand is 1000 at rate 3. The demands sum to
+		// 1500, which fits, though the counts sum to 3500.
+		{"demand, not count, is compared with the maximum", map[string]int{"a": 3000, "b": 500}, 1600, math.Inf(1)},
 	}
 	for _, tst := range tsts {
 		t.Run(tst.name, func(t *testing.T) {
-			limit := calculateSharedLimit(tst.demands, tst.maxTotal)
+			limit := calculateSharedLimit(tst.counts, goal, tst.maxTotal)
 			if math.IsInf(tst.expected, 1) {
 				assert.True(t, math.IsInf(limit, 1), "expected +Inf, got %v", limit)
 				return
