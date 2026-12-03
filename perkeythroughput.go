@@ -145,29 +145,26 @@ func (p *PerKeyThroughput) updateMaps() {
 	// already under that level untouched
 	level := math.Inf(1)
 	if maxTotalThroughputPerSec > 0 {
-		// A rate is a whole number rounded down, so a key counting between one and
-		// two times the goal keeps everything and delivers up to twice it. Demand
-		// has to be that delivery rather than the goal, or the maximum is weighed
-		// against a total the sampler does not produce.
+		// a key's demand is the number of its events to be sent when its rate is
+		// based only on the per-key goal. Rates round down, so a demand can be up
+		// to twice the goal.
 		demands := make([]float64, 0, numKeys)
 		for _, v := range tmpCounts {
 			demands = append(demands, float64(v)/float64(max(1, int(float64(v)/perKeyGoal))))
 		}
 		level = waterFillLevel(demands, float64(maxTotalThroughputPerSec)*intervalSeconds)
 	}
-	// any finite level came from the maximum, so rates round up from here on
-	limitedByMax := !math.IsInf(level, 1)
-	effectiveGoal := min(perKeyGoal, level)
 	// for each key, calculate sample rate by dividing counted events by the
 	// desired number of events
 	newSavedSampleRates := make(map[string]int)
 	for k, v := range tmpCounts {
-		rate := float64(v) / effectiveGoal
-		if limitedByMax {
+		rate := max(1, int(float64(v)/perKeyGoal))
+		// demand is the number of events this key sends at the rate above
+		if demand := float64(v) / float64(rate); demand > level {
 			// rounding down would put the total back above the maximum
-			rate = math.Ceil(rate)
+			rate = int(math.Ceil(float64(v) / level))
 		}
-		newSavedSampleRates[k] = int(max(1, rate))
+		newSavedSampleRates[k] = rate
 	}
 	// save newly calculated sample rates
 	p.lock.Lock()
