@@ -352,6 +352,16 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 			expectedSavedSampleRates: map[string]int{"s1": 1, "s2": 1, "s3": 1, "h1": 23, "h2": 112},
 		},
 		{
+			// with no maximum the rates are a: 1, b: 10, c: 10, d: 1, and the demands
+			// are a: 120, b: 100, c: 100, d: 199, so the level is 180. Only d demands
+			// more than the level, so only its rate changes.
+			name:                     "key over its goal but under the level keeps its rate",
+			perKeyThroughputPerSec:   100,
+			maxTotalThroughputPerSec: 500,
+			inputCount:               map[string]int{"a": 120, "b": 1000, "c": 1000, "d": 199},
+			expectedSavedSampleRates: map[string]int{"a": 1, "b": 10, "c": 10, "d": 2},
+		},
+		{
 			name:                     "maximum below the per-key target with one key",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 10,
