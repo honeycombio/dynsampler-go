@@ -305,7 +305,7 @@ func TestCalculateSharedLimit(t *testing.T) {
 		{"long tail", map[string]int{"a": 10, "b": 20, "c": 30, "d": 100, "e": 100}, 150, 45},
 		{"maximum below every demand", map[string]int{"a": 10, "b": 20, "c": 30}, 15, 5},
 		{"zero counts present", map[string]int{"a": 0, "b": 0, "c": 50}, 10, 10},
-		// a counts 3000, so its demand is 1000 at rate 3. The demands sum to
+		// a has 3000 events, so its demand is 1000 at rate 3. The demands sum to
 		// 1500, which fits, though the counts sum to 3500.
 		{"demand, not count, is compared with the maximum", map[string]int{"a": 3000, "b": 500}, 1600, math.Inf(1)},
 	}
@@ -330,17 +330,17 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 		expectedSavedSampleRates map[string]int
 	}{
 		{
-			// the per-key demands sum to 250, well under the maximum, so every rate
-			// matches what the per-key target alone would produce
-			name:                     "maximum does not bind",
+			// the demands are 50, 150 and 100, which sum to 300, well under the
+			// maximum, so every rate matches what the per-key goal alone gives
+			name:                     "no shared limit when the demands fit",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 1000,
 			inputCount:               map[string]int{"a": 50, "b": 150, "c": 300},
 			expectedSavedSampleRates: map[string]int{"a": 1, "b": 1, "c": 3},
 		},
 		{
-			// five keys all want 100 but only 250 is available, so each is lowered to 50
-			name:                     "maximum binds uniformly",
+			// five keys each demand 100 but only 250 is available, so the shared limit is 50
+			name:                     "shared limit on uniform demands",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 250,
 			inputCount:               map[string]int{"a": 1000, "b": 1000, "c": 1000, "d": 1000, "e": 1000},
@@ -348,8 +348,8 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 		},
 		{
 			// the three small keys fit under the limit of 45 and keep everything, while
-			// the two heavy keys are both lowered to that one shared limit
-			name:                     "maximum binds on a long tail",
+			// the two heavy keys are both sampled down to that one shared limit
+			name:                     "shared limit on a long tail",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 150,
 			inputCount:               map[string]int{"s1": 10, "s2": 20, "s3": 30, "h1": 1000, "h2": 5000},
@@ -357,25 +357,25 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 		},
 		{
 			// with no maximum the rates are a: 1, b: 10, c: 10, d: 1, and the demands
-			// are a: 120, b: 100, c: 100, d: 199, so the limit is 180. Only d demands
-			// more than the limit, so only its rate changes.
-			name:                     "key over its goal but under the limit keeps its rate",
+			// are a: 120, b: 100, c: 100, d: 199, so the limit is 180. Only d's demand
+			// is over the limit, so only its rate changes.
+			name:                     "key over its goal but under the shared limit keeps its rate",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 500,
 			inputCount:               map[string]int{"a": 120, "b": 1000, "c": 1000, "d": 199},
 			expectedSavedSampleRates: map[string]int{"a": 1, "b": 10, "c": 10, "d": 2},
 		},
 		{
-			name:                     "maximum below the per-key target with one key",
+			name:                     "maximum below the per-key goal with one key",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 10,
 			inputCount:               map[string]int{"a": 1000},
 			expectedSavedSampleRates: map[string]int{"a": 100},
 		},
 		{
-			// 55 spans against a maximum of 10 needs a rate of 6, not the 5 that
+			// 55 events against a maximum of 10 needs a rate of 6, not the 5 that
 			// rounding down would give
-			name:                     "rate rounds up when the maximum binds",
+			name:                     "rate rounds up under a shared limit",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 10,
 			inputCount:               map[string]int{"a": 55},
@@ -448,10 +448,10 @@ func TestPerKeyThroughputMaxHoldsAcrossManyKeys(t *testing.T) {
 }
 
 func TestPerKeyThroughputMaxHoldsWhenKeysOvershootTheirGoal(t *testing.T) {
-	// Two keys counting 190 against a per-key goal of 100 each reported a demand of
-	// 100, which fits a maximum of 200 exactly, so the maximum never engaged and the
-	// pair delivered 380. Each case sets the maximum at the sum of the per-key goals,
-	// the boundary where a goal-derived demand reports that no maximum is needed.
+	// In every case, each key's demand is above the per-key goal, and the maximum
+	// is the sum of the per-key goals. The demands add up to more than the
+	// maximum, so the sampler has to set a shared limit. The test checks that the
+	// total output then stays at or under the maximum.
 	tsts := []struct {
 		name     string
 		numKeys  int
@@ -523,8 +523,8 @@ func TestPerKeyThroughputMaxIsNeverExceeded(t *testing.T) {
 		for k, c := range counts {
 			kept += float64(c) / float64(p.savedSampleRates[k])
 		}
-		budget := float64(maxTotal) * interval.Seconds()
-		require.LessOrEqualf(t, kept, budget,
+		maxPerInterval := float64(maxTotal) * interval.Seconds()
+		require.LessOrEqualf(t, kept, maxPerInterval,
 			"trial %d: keys=%d perKey=%d maxTotal=%d interval=%s", trial, numKeys, perKey, maxTotal, interval)
 	}
 }
@@ -623,8 +623,9 @@ func TestPerKeyThroughputSetters(t *testing.T) {
 	p.SetMaxTotalThroughputPerSec(-1)
 	assert.Equal(t, 100, p.MaxTotalThroughputPerSec)
 
-	// the new values are the ones updateMaps uses, so five keys sharing a maximum
-	// of 100 give a limit of 20 rather than the 200 the original maximum allowed
+	// the new values are the ones updateMaps uses: five keys demanding 50 each
+	// share a maximum of 100 at a limit of 20. With the original values, the
+	// maximum would not bind and every rate would be 10.
 	p.currentCounts = map[string]int{"a": 1000, "b": 1000, "c": 1000, "d": 1000, "e": 1000}
 	p.updateMaps()
 	assert.Equal(t, map[string]int{"a": 50, "b": 50, "c": 50, "d": 50, "e": 50}, p.savedSampleRates)
