@@ -542,7 +542,8 @@ func TestPerKeyThroughputMaxIsNeverExceeded(t *testing.T) {
 		for k, c := range counts {
 			kept += float64(c) / float64(p.savedSampleRates[k])
 		}
-		maxPerInterval := float64(maxTotal) * interval.Seconds()
+		// the sum of float divisions can round to just over the maximum
+		maxPerInterval := float64(maxTotal) * interval.Seconds() * (1 + 1e-9)
 		require.LessOrEqualf(t, kept, maxPerInterval,
 			"trial %d: keys=%d perKey=%d maxTotal=%d interval=%s", trial, numKeys, perKey, maxTotal, interval)
 	}
