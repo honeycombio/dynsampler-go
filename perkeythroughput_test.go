@@ -603,30 +603,54 @@ func TestPerKeyThroughputFractionalClearFrequency(t *testing.T) {
 }
 
 func TestPerKeyThroughputSetters(t *testing.T) {
-	p := &PerKeyThroughput{
-		ClearFrequencyDuration:   time.Second,
-		PerKeyThroughputPerSec:   100,
-		MaxTotalThroughputPerSec: 1000,
+	computedRateOfOneKeyWith1000Events := func(p *PerKeyThroughput) int {
+		p.currentCounts = map[string]int{"a": 1000}
+		p.updateMaps()
+		return p.savedSampleRates["a"]
 	}
 
-	p.SetPerKeyThroughputPerSec(50)
-	assert.Equal(t, 50, p.PerKeyThroughputPerSec)
-	p.SetPerKeyThroughputPerSec(0)
-	assert.Equal(t, 50, p.PerKeyThroughputPerSec)
-	p.SetPerKeyThroughputPerSec(-1)
-	assert.Equal(t, 50, p.PerKeyThroughputPerSec)
+	t.Run("SetPerKeyThroughputPerSec", func(t *testing.T) {
+		tsts := []struct {
+			set          int
+			expectedRate int
+			message      string
+		}{
+			{set: 50, expectedRate: 20, message: "a goal of 50 gives 1000 / 50"},
+			{set: 0, expectedRate: 10, message: "0 is ignored, so the starting goal of 100 gives 1000 / 100"},
+			{set: -1, expectedRate: 10, message: "-1 is ignored, so the starting goal of 100 gives 1000 / 100"},
+		}
+		for _, tst := range tsts {
+			t.Run(strconv.Itoa(tst.set), func(t *testing.T) {
+				p := &PerKeyThroughput{
+					ClearFrequencyDuration: time.Second,
+					PerKeyThroughputPerSec: 100,
+				}
+				p.SetPerKeyThroughputPerSec(tst.set)
+				assert.Equal(t, tst.expectedRate, computedRateOfOneKeyWith1000Events(p), tst.message)
+			})
+		}
+	})
 
-	p.SetMaxTotalThroughputPerSec(100)
-	assert.Equal(t, 100, p.MaxTotalThroughputPerSec)
-	p.SetMaxTotalThroughputPerSec(0)
-	assert.Equal(t, 100, p.MaxTotalThroughputPerSec)
-	p.SetMaxTotalThroughputPerSec(-1)
-	assert.Equal(t, 100, p.MaxTotalThroughputPerSec)
-
-	// the new values are the ones updateMaps uses: five keys demanding 50 each
-	// share a maximum of 100 at a limit of 20. With the original values, the
-	// maximum would not bind and every rate would be 10.
-	p.currentCounts = map[string]int{"a": 1000, "b": 1000, "c": 1000, "d": 1000, "e": 1000}
-	p.updateMaps()
-	assert.Equal(t, map[string]int{"a": 50, "b": 50, "c": 50, "d": 50, "e": 50}, p.savedSampleRates)
+	t.Run("SetMaxTotalThroughputPerSec", func(t *testing.T) {
+		tsts := []struct {
+			set          int
+			expectedRate int
+			message      string
+		}{
+			{set: 25, expectedRate: 40, message: "with one key, a maximum of 25 is its shared limit, giving 1000 / 25"},
+			{set: 0, expectedRate: 20, message: "0 is ignored, so the starting maximum of 50 gives 1000 / 50"},
+			{set: -1, expectedRate: 20, message: "-1 is ignored, so the starting maximum of 50 gives 1000 / 50"},
+		}
+		for _, tst := range tsts {
+			t.Run(strconv.Itoa(tst.set), func(t *testing.T) {
+				p := &PerKeyThroughput{
+					ClearFrequencyDuration:   time.Second,
+					PerKeyThroughputPerSec:   100,
+					MaxTotalThroughputPerSec: 50,
+				}
+				p.SetMaxTotalThroughputPerSec(tst.set)
+				assert.Equal(t, tst.expectedRate, computedRateOfOneKeyWith1000Events(p), tst.message)
+			})
+		}
+	})
 }
