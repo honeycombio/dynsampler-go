@@ -297,26 +297,49 @@ func TestCalculateSharedLimit(t *testing.T) {
 		counts   map[string]int
 		maxTotal float64
 		expected float64
+		message  string
 	}{
-		{"no keys", map[string]int{}, 10, math.Inf(1)},
-		{"well under the maximum", map[string]int{"a": 10, "b": 20, "c": 30}, 100, math.Inf(1)},
-		{"exactly at the maximum", map[string]int{"a": 10, "b": 20, "c": 30}, 60, math.Inf(1)},
-		{"uniform demands", map[string]int{"a": 100, "b": 100, "c": 100, "d": 100, "e": 100}, 250, 50},
-		{"long tail", map[string]int{"a": 10, "b": 20, "c": 30, "d": 100, "e": 100}, 150, 45},
-		{"maximum below every demand", map[string]int{"a": 10, "b": 20, "c": 30}, 15, 5},
-		{"zero counts present", map[string]int{"a": 0, "b": 0, "c": 50}, 10, 10},
-		// a has 3000 events, so its demand is 1000 at rate 3. The demands sum to
-		// 1500, which fits, though the counts sum to 3500.
-		{"demand, not count, is compared with the maximum", map[string]int{"a": 3000, "b": 500}, 1600, math.Inf(1)},
+		{
+			name: "no keys", counts: map[string]int{}, maxTotal: 10, expected: math.Inf(1),
+			message: "with no keys, there is nothing to limit",
+		},
+		{
+			name: "well under the maximum", counts: map[string]int{"a": 10, "b": 20, "c": 30}, maxTotal: 100, expected: math.Inf(1),
+			message: "demands of 10 + 20 + 30 = 60 fit under 100",
+		},
+		{
+			name: "exactly at the maximum", counts: map[string]int{"a": 10, "b": 20, "c": 30}, maxTotal: 60, expected: math.Inf(1),
+			message: "demands of 10 + 20 + 30 = 60 fit a maximum of 60",
+		},
+		{
+			name: "uniform demands", counts: map[string]int{"a": 100, "b": 100, "c": 100, "d": 100, "e": 100}, maxTotal: 250, expected: 50,
+			message: "five demands of 100 share 250 equally",
+		},
+		{
+			name: "long tail", counts: map[string]int{"a": 10, "b": 20, "c": 30, "d": 100, "e": 100}, maxTotal: 150, expected: 45,
+			message: "10, 20 and 30 fit under the limit, and the two demands of 100 share the other 90",
+		},
+		{
+			name: "maximum below every demand", counts: map[string]int{"a": 10, "b": 20, "c": 30}, maxTotal: 15, expected: 5,
+			message: "every demand is over 15 / 3, so the three keys share 15 equally",
+		},
+		{
+			name: "zero counts present", counts: map[string]int{"a": 0, "b": 0, "c": 50}, maxTotal: 10, expected: 10,
+			message: "keys with no events have a demand of 0, so c's limit is the whole maximum",
+		},
+		{
+			name: "demand, not count, is compared with the maximum", counts: map[string]int{"a": 3000, "b": 500}, maxTotal: 1600, expected: math.Inf(1),
+			message: "a's demand is 3000 / 3 = 1000, so demands of 1500 fit under 1600, though the counts add up to 3500",
+		},
 	}
 	for _, tst := range tsts {
 		t.Run(tst.name, func(t *testing.T) {
 			limit := calculateSharedLimit(tst.counts, goal, tst.maxTotal)
 			if math.IsInf(tst.expected, 1) {
-				assert.True(t, math.IsInf(limit, 1), "expected +Inf, got %v", limit)
+				assert.True(t, math.IsInf(limit, 1), "%s: expected +Inf, got %v", tst.message, limit)
 				return
 			}
-			assert.InDelta(t, tst.expected, limit, 0.0001)
+			assert.InDelta(t, tst.expected, limit, 0.0001, tst.message)
 		})
 	}
 }
@@ -328,42 +351,39 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 		maxTotalThroughputPerSec int
 		inputCount               map[string]int
 		expectedSavedSampleRates map[string]int
+		message                  string
 	}{
 		{
-			// the demands are 50, 150 and 100, which sum to 300, well under the
-			// maximum, so every rate matches what the per-key goal alone gives
 			name:                     "no shared limit when the demands fit",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 1000,
 			inputCount:               map[string]int{"a": 50, "b": 150, "c": 300},
 			expectedSavedSampleRates: map[string]int{"a": 1, "b": 1, "c": 3},
+			message:                  "demands of 50 + 150 + 100 = 300 fit under 1000, so every rate is the per-key rate",
 		},
 		{
-			// five keys each demand 100 but only 250 is available, so the shared limit is 50
 			name:                     "shared limit on uniform demands",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 250,
 			inputCount:               map[string]int{"a": 1000, "b": 1000, "c": 1000, "d": 1000, "e": 1000},
 			expectedSavedSampleRates: map[string]int{"a": 20, "b": 20, "c": 20, "d": 20, "e": 20},
+			message:                  "five demands of 100 share 250 at a shared limit of 50, so each rate is 1000 / 50",
 		},
 		{
-			// the three small keys fit under the limit of 45 and keep everything, while
-			// the two heavy keys are both sampled down to that one shared limit
 			name:                     "shared limit on a long tail",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 150,
 			inputCount:               map[string]int{"s1": 10, "s2": 20, "s3": 30, "h1": 1000, "h2": 5000},
 			expectedSavedSampleRates: map[string]int{"s1": 1, "s2": 1, "s3": 1, "h1": 23, "h2": 112},
+			message:                  "the shared limit is 45, so s1, s2 and s3 keep rate 1, and h1 and h2 get 1000 / 45 and 5000 / 45, rounded up",
 		},
 		{
-			// with no maximum the rates are a: 1, b: 10, c: 10, d: 1, and the demands
-			// are a: 120, b: 100, c: 100, d: 199, so the limit is 180. Only d's demand
-			// is over the limit, so only its rate changes.
 			name:                     "key over its goal but under the shared limit keeps its rate",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 500,
 			inputCount:               map[string]int{"a": 120, "b": 1000, "c": 1000, "d": 199},
 			expectedSavedSampleRates: map[string]int{"a": 1, "b": 10, "c": 10, "d": 2},
+			message:                  "the demands are 120, 100, 100 and 199, so the shared limit is 180 and only d's rate changes from its per-key rate of 1",
 		},
 		{
 			name:                     "maximum below the per-key goal with one key",
@@ -371,15 +391,15 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 			maxTotalThroughputPerSec: 10,
 			inputCount:               map[string]int{"a": 1000},
 			expectedSavedSampleRates: map[string]int{"a": 100},
+			message:                  "one key's shared limit is the whole maximum of 10, so its rate is 1000 / 10",
 		},
 		{
-			// 55 events against a maximum of 10 needs a rate of 6, not the 5 that
-			// rounding down would give
 			name:                     "rate rounds up under a shared limit",
 			perKeyThroughputPerSec:   100,
 			maxTotalThroughputPerSec: 10,
 			inputCount:               map[string]int{"a": 55},
 			expectedSavedSampleRates: map[string]int{"a": 6},
+			message:                  "55 / 10 = 5.5 rounds up to 6, because rate 5 would send 11 events against a maximum of 10",
 		},
 	}
 	for _, tst := range tsts {
@@ -391,7 +411,7 @@ func TestPerKeyThroughputMaxTotalThroughput(t *testing.T) {
 			}
 			p.currentCounts = tst.inputCount
 			p.updateMaps()
-			assert.Equal(t, tst.expectedSavedSampleRates, p.savedSampleRates)
+			assert.Equal(t, tst.expectedSavedSampleRates, p.savedSampleRates, tst.message)
 		})
 	}
 }
@@ -448,24 +468,22 @@ func TestPerKeyThroughputMaxHoldsAcrossManyKeys(t *testing.T) {
 }
 
 func TestPerKeyThroughputMaxHoldsWhenKeysOvershootTheirGoal(t *testing.T) {
-	// In every case, each key's demand is above the per-key goal, and the maximum
-	// is the sum of the per-key goals. The demands add up to more than the
-	// maximum, so the sampler has to set a shared limit. The test checks that the
-	// total output then stays at or under the maximum.
+	// every case sets the maximum to the sum of the per-key goals
 	tsts := []struct {
 		name     string
 		numKeys  int
 		count    int
 		perKey   int
 		maxTotal int
+		message  string
 	}{
-		{"two keys just under twice the goal", 2, 190, 100, 200},
-		{"one key just under twice the goal", 1, 190, 100, 100},
-		{"just over the goal", 53, 101, 100, 5300},
-		{"half again the goal", 10, 150, 100, 1000},
-		{"just under twice the goal at scale", 200, 199, 100, 20000},
-		{"just over twice the goal", 10, 201, 100, 1000},
-		{"just under three times the goal", 10, 299, 100, 1000},
+		{"two keys just under twice the goal", 2, 190, 100, 200, "demands of 2 × 190 = 380 are over the maximum of 200"},
+		{"one key just under twice the goal", 1, 190, 100, 100, "a demand of 190 is over the maximum of 100"},
+		{"just over the goal", 53, 101, 100, 5300, "demands of 53 × 101 = 5353 are over the maximum of 5300"},
+		{"half again the goal", 10, 150, 100, 1000, "demands of 10 × 150 = 1500 are over the maximum of 1000"},
+		{"just under twice the goal at scale", 200, 199, 100, 20000, "demands of 200 × 199 = 39800 are over the maximum of 20000"},
+		{"just over twice the goal", 10, 201, 100, 1000, "201 events at rate 2 is a demand of 100.5, and 10 × 100.5 = 1005 is over the maximum of 1000"},
+		{"just under three times the goal", 10, 299, 100, 1000, "299 events at rate 2 is a demand of 149.5, and 10 × 149.5 = 1495 is over the maximum of 1000"},
 	}
 	for _, tst := range tsts {
 		t.Run(tst.name, func(t *testing.T) {
@@ -486,7 +504,8 @@ func TestPerKeyThroughputMaxHoldsWhenKeysOvershootTheirGoal(t *testing.T) {
 				kept += float64(tst.count) / float64(rate)
 			}
 			assert.Len(t, p.savedSampleRates, tst.numKeys)
-			assert.LessOrEqual(t, kept, float64(tst.maxTotal))
+			assert.LessOrEqual(t, kept, float64(tst.maxTotal),
+				"%s, so the shared limit must keep the total output at or under the maximum", tst.message)
 		})
 	}
 }
@@ -558,34 +577,32 @@ func TestPerKeyThroughputFractionalClearFrequency(t *testing.T) {
 		maxTotalThroughputPerSec int
 		inputCount               map[string]int
 		expectedSavedSampleRates map[string]int
+		message                  string
 	}{
 		{
-			// 10/sec over 500ms is a goal of 5 for the interval
-			name:                   "sub-second interval",
-			clearFrequencyDuration: 500 * time.Millisecond,
-			perKeyThroughputPerSec: 10,
-			inputCount:             map[string]int{"a": 100},
-			expectedSavedSampleRates: map[string]int{
-				"a": 20,
-			},
+			name:                     "sub-second interval",
+			clearFrequencyDuration:   500 * time.Millisecond,
+			perKeyThroughputPerSec:   10,
+			inputCount:               map[string]int{"a": 100},
+			expectedSavedSampleRates: map[string]int{"a": 20},
+			message:                  "10 per second over 500ms is a goal of 5, so 100 events give rate 20",
 		},
 		{
-			// and a maximum of 4/sec is 2 for the interval
 			name:                     "sub-second interval with a maximum",
 			clearFrequencyDuration:   500 * time.Millisecond,
 			perKeyThroughputPerSec:   10,
 			maxTotalThroughputPerSec: 4,
 			inputCount:               map[string]int{"a": 100},
 			expectedSavedSampleRates: map[string]int{"a": 50},
+			message:                  "a maximum of 4 per second over 500ms is 2, so 100 events give rate 50",
 		},
 		{
-			// 10/sec over 1.5s is a goal of 15, not the 10 that truncating to whole
-			// seconds would give
 			name:                     "fractional interval above a second",
 			clearFrequencyDuration:   1500 * time.Millisecond,
 			perKeyThroughputPerSec:   10,
 			inputCount:               map[string]int{"a": 150},
 			expectedSavedSampleRates: map[string]int{"a": 10},
+			message:                  "10 per second over 1.5s is a goal of 15, not the 10 that whole seconds would give, so 150 events give rate 10",
 		},
 	}
 	for _, tst := range tsts {
@@ -597,7 +614,7 @@ func TestPerKeyThroughputFractionalClearFrequency(t *testing.T) {
 			}
 			p.currentCounts = tst.inputCount
 			p.updateMaps()
-			assert.Equal(t, tst.expectedSavedSampleRates, p.savedSampleRates)
+			assert.Equal(t, tst.expectedSavedSampleRates, p.savedSampleRates, tst.message)
 		})
 	}
 }
