@@ -53,7 +53,7 @@ type EMASampleRate struct {
 
 	// MaxKeys, if greater than 0, limits the number of distinct keys tracked in EMA.
 	// Once MaxKeys is reached, new keys will not be included in the sample rate map, but
-	// existing keys will continue to be be counted.
+	// existing keys will continue to be counted.
 	// Rejected keys are not counted, so they do not contribute to the rates computed
 	// for keys accepted under MaxKeys. Total output can exceed the goal while keys are
 	// being rejected.
@@ -91,7 +91,7 @@ type EMASampleRate struct {
 	burstSignal      chan struct{}
 
 	// haveData indicates that we have gotten a sample of traffic. Before we've
-	// gotten any samples of traffic, we should we should use the default goal
+	// gotten any samples of traffic, we should use the default goal
 	// sample rate for all events instead of sampling everything at 1
 	haveData bool
 	updating bool

@@ -36,7 +36,7 @@ type AvgSampleRate struct {
 	// MaxKeys, if greater than 0, limits the number of distinct keys used to build
 	// the sample rate map within the interval defined by `ClearFrequencyDuration`. Once
 	// MaxKeys is reached, new keys will not be included in the sample rate map, but
-	// existing keys will continue to be be counted.
+	// existing keys will continue to be counted.
 	// Rejected keys are not counted, so they do not contribute to the rates computed
 	// for keys accepted under MaxKeys. Total output can exceed the goal while keys are
 	// being rejected.
@@ -51,7 +51,7 @@ type AvgSampleRate struct {
 	currentCounts    map[string]float64
 
 	// haveData indicates that we have gotten a sample of traffic. Before we've
-	// gotten any samples of traffic, we should we should use the default goal
+	// gotten any samples of traffic, we should use the default goal
 	// sample rate for all events instead of sampling everything at 1
 	haveData bool
 	done     chan struct{}
