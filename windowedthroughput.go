@@ -45,7 +45,7 @@ type WindowedThroughput struct {
 	// MaxKeys, if greater than 0, limits the number of distinct keys used to build
 	// the sample rate map within the interval defined by `LookbackFrequencyDuration`. Once
 	// MaxKeys is reached, new keys will not be included in the sample rate map, but
-	// existing keys will continue to be be counted.
+	// existing keys will continue to be counted.
 	// Rejected keys are not counted, so they do not contribute to the rates computed
 	// for keys accepted under MaxKeys. Total output can exceed the goal while keys are
 	// being rejected.

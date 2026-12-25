@@ -42,7 +42,7 @@ func NewUnboundedBlockList() BlockList {
 	}
 }
 
-// IncrementKey is used when we've encounted a new key. The current keyIndex is
+// IncrementKey is used when we've encountered a new key. The current keyIndex is
 // also provided. This function will increment the key in the current block or
 // create a new block, if needed. The happy path invocation is very fast, O(1).
 // The count is the number of events that this call represents.
@@ -53,7 +53,7 @@ func (b *UnboundedBlockList) IncrementKey(key string, keyIndex int64, count int)
 }
 
 func (b *UnboundedBlockList) doIncrement(key string, keyIndex int64, count int) error {
-	// A block matching keyStamp exists. Just increment the key there.
+	// A block matching keyIndex exists. Just increment the key there.
 	if b.head.next != nil && b.head.next.index == keyIndex {
 		b.head.next.keyToCount[key] += count
 		return nil
@@ -126,7 +126,7 @@ type BoundedBlockList struct {
 	keyToIndexes map[string][]int64
 }
 
-// Error encounted when the BoundedBlockList has reached maxKeys capacity.
+// Error encountered when the BoundedBlockList has reached maxKeys capacity.
 type MaxSizeError struct {
 	key string
 }
